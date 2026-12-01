@@ -84,7 +84,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         button.image = model.displayMode == .limits ? nil : CadenceBrand.menuBarIcon
         button.imagePosition = .imageLeading
         let status = model.hasProblem ? " — attention: click for details." : ". Click to open Cadence."
-        button.toolTip = "\(model.toolbarTitle) remaining. C: Cursor Models, O: Other Models, G: Grok Bot, Cx: Codex, Cl: Claude\(status)"
+        button.toolTip = "\(model.toolbarTitle) remaining. P: Plan, O: Other Models, G: Grok Bot, Cx: Codex, Cl: Claude\(status)"
         button.setAccessibilityLabel("Cadence")
         button.setAccessibilityValue(model.toolbarTitle + " remaining")
         configurePopover()

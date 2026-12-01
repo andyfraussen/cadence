@@ -58,7 +58,7 @@ struct DashboardView: View {
               VStack(alignment: .leading, spacing: 12) {
                 VStack(spacing: 12) {
                  if model.showCursor {
-                     if model.monthly.isEmpty { unavailable("Cursor & Other Models", model.monthlyError) }
+                     if model.monthly.isEmpty { unavailable("Grok Build plan", model.monthlyError) }
                      else {
                          ForEach(model.monthly) { quota in
                              QuotaCard(quota: quota, failure: model.monthlyError, workdaysOnly: model.workdaysOnly, anchor: model.dailyAnchors[quota.id])
@@ -100,7 +100,7 @@ struct DashboardView: View {
                      }
                  }
                  if !model.showCursor && !model.showCodex && !model.showClaude {
-                     unavailable("No providers enabled", "Cadence checks for installed apps on launch. Enable Cursor, Codex, or Claude in Settings to monitor its limits.")
+                     unavailable("No providers enabled", "Cadence checks for installed apps on launch. Enable Grok Build, Codex, or Claude in Settings to monitor its limits.")
                  }
              }
              DisclosureGroup {
@@ -116,7 +116,7 @@ struct DashboardView: View {
             HStack {
                 Button("Settings…", action: settings)
                 if model.showCursor {
-                    Button("Cursor dashboard") { NSWorkspace.shared.open(URL(string: "https://cursor.com/dashboard")!) }
+                    Button("Grok Build dashboard") { NSWorkspace.shared.open(URL(string: "https://cursor.com/dashboard")!) }
                 }
                 Spacer()
                 if model.refreshing { ProgressView().controlSize(.small).accessibilityLabel("Refreshing") }
@@ -391,8 +391,8 @@ struct SettingsView: View {
                 Section {
                     Toggle(isOn: $model.showCursor) {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text("Show Cursor limits")
-                            Text("On automatically when installed; turn off to hide Cursor")
+                            Text("Show Grok Build plan")
+                            Text("On when the desktop app is installed. A saved sign-in keeps updating after you quit it.")
                                 .font(.system(size: 11)).foregroundStyle(.secondary)
                         }
                     }
@@ -405,7 +405,7 @@ struct SettingsView: View {
                     }
                     .disabled(!model.showCursor)
                 } header: {
-                    Label("Cursor", systemImage: "cursorarrow")
+                    Label("Grok Build", systemImage: "desktopcomputer")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(.secondary)
                 }

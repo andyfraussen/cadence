@@ -2,7 +2,13 @@ import Foundation
 
 enum UsageError: LocalizedError {
     case message(String)
-    var errorDescription: String? { if case .message(let text) = self { return text }; return nil }
+    /// The saved sign-in was rejected. Callers may refresh once and retry.
+    case rejected(String)
+    var errorDescription: String? {
+        switch self {
+        case .message(let text), .rejected(let text): return text
+        }
+    }
 }
 
 struct Quota: Identifiable {
@@ -265,7 +271,7 @@ enum DailyPacing {
 enum UsageParser {
     static func object(_ data: Data) throws -> [String: Any] {
         guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            throw UsageError.message("Cursor returned an unrecognized response.")
+            throw UsageError.message("Grok Build returned an unrecognized response.")
         }
         return object
     }
@@ -291,7 +297,7 @@ enum UsageParser {
         guard reset.timeIntervalSince(now) <= 366 * 86400 else {
             throw UsageError.message("Monthly quota data is unavailable for this account.")
         }
-        return [Quota(id: "C", name: "Cursor Models", used: cursor, reset: reset, updated: now),
+        return [Quota(id: "C", name: "Plan", used: cursor, reset: reset, updated: now),
                 Quota(id: "O", name: "Other Models", used: other, reset: reset, updated: now)]
     }
 
@@ -355,7 +361,7 @@ enum CursorAPI {
     static func fetch(_ method: String, token: String) async throws -> Data {
         guard method.allSatisfy({ $0.isLetter || $0.isNumber }),
               let url = URL(string: "https://api2.cursor.sh/aiserver.v1.DashboardService/\(method)") else {
-            throw UsageError.message("Cursor returned an unrecognized response.")
+            throw UsageError.message("Grok Build returned an unrecognized response.")
         }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
@@ -366,12 +372,43 @@ enum CursorAPI {
         request.setValue("1", forHTTPHeaderField: "Connect-Protocol-Version")
         request.setValue("Cadence (macOS menu bar)", forHTTPHeaderField: "User-Agent")
         let (data, response) = try await session.data(for: request)
-        guard let response = response as? HTTPURLResponse else { throw UsageError.message("No response from Cursor.") }
+        guard let response = response as? HTTPURLResponse else { throw UsageError.message("No response from Grok Build.") }
         guard response.statusCode == 200 else {
-            throw UsageError.message(response.statusCode == 401 || response.statusCode == 403
-                ? "Session rejected. Sign in to the Cursor desktop app again, then retry."
-                : "Cursor API error (HTTP \(response.statusCode)). Try refreshing later.")
+            if response.statusCode == 401 || response.statusCode == 403 {
+                throw UsageError.rejected("Session rejected. Open Grok Build and sign in, then retry.")
+            }
+            throw UsageError.message("Grok Build API error (HTTP \(response.statusCode)). Try refreshing later.")
         }
         return data
+    }
+
+    /// One refresh attempt after a rejected sign-in, then a single retry.
+    /// A second rejection is returned as-is so a dead session cannot loop.
+    static func fetchUpdatingSession(_ method: String, token: String) async throws -> Data {
+        do { return try await fetch(method, token: token) }
+        catch let error as UsageError {
+            guard case .rejected = error else { throw error }
+            let renewed = try await Authentication.automaticToken(allowPrompt: false, forceRefresh: true)
+            return try await fetch(method, token: renewed)
+        }
+    }
+
+    /// Renews an access token with the desktop client's public refresh call.
+    /// The refresh token is not written anywhere; the caller keeps the result
+    /// in memory. Redirects are refused so the token cannot leave this origin.
+    static func refreshAccess(refreshToken: String) async throws -> String {
+        guard let url = URL(string: "https://api2.cursor.sh/oauth/token") else {
+            throw UsageError.message(CursorAccess.signInExpired)
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 20
+        request.httpBody = try CursorAccess.refreshBody(refreshToken: refreshToken)
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("ide", forHTTPHeaderField: "x-cursor-client-type")
+        request.setValue("Cadence (macOS menu bar)", forHTTPHeaderField: "User-Agent")
+        let (data, response) = try await session.data(for: request)
+        guard let response = response as? HTTPURLResponse else { throw UsageError.message("No response from Grok Build.") }
+        return try CursorAccess.refreshedAccessToken(from: data, status: response.statusCode)
     }
 }

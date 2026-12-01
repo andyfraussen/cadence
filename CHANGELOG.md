@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.4.4 — 2026-12-01
+
+### Fixed
+
+- Claude limits keep updating after you quit Claude Code. Cadence renews the saved sign-in and writes the rotated token back, so Claude Code stays signed in.
+
+## 1.4.3 — 2026-12-01
+
+### Changed
+
+- Cursor is shown as Grok Build. The included pool is Plan in the menu bar (`P`) and in the popover. Other Models and Grok Bot are unchanged. Daily budgets stay with the same pools.
+- The dashboard link is labeled Grok Build and still opens the plan page.
+
+### Fixed
+
+- Usage keeps loading after you quit Grok Build. Cadence renews the saved sign-in in memory and does not write it back. A device-bound sign-in still needs the desktop app open.
+
 ## 1.4.2 — 2026-10-31
 
 ### Fixed

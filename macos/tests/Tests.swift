@@ -42,6 +42,7 @@ struct Tests {
         {"billingCycleEnd":"1791114713000","planUsage":{"autoPercentUsed":12.25,"apiPercentUsed":14}}
         """.utf8), now: now)
         check(monthly.count == 2, "Two monthly pools")
+        check(monthly[0].name == "Plan" && monthly[1].name == "Other Models", "Plan pool keeps its id and drops the Cursor name")
         check(monthly[0].remaining == 87.75, "Remaining percentage")
         check(monthly[1].remaining == 86, "Other models independently parsed")
         check(monthly[0].reset.timeIntervalSince1970 == 1791114713, "Milliseconds decoded")
@@ -374,6 +375,8 @@ struct Tests {
         let shiftedAnchor = DailyPacing.nextAnchor(for: shiftedCycle, now: afternoon, existing: exactA, calendar: calendar)
         check(shiftedAnchor.startUsed == 31, "Cursor reset shifts still start a fresh baseline")
 
+        try await checkSessionRefresh()
+        try checkClaudeRefresh()
         try checkSQLiteFixture()
         try checkSealedSession()
         print("Passed \(assertions) parser and pacing checks.")
@@ -430,8 +433,8 @@ struct Tests {
         defer { sqlite3_close(db) }
         precondition(sqlite3_exec(db, "CREATE TABLE ItemTable(key TEXT PRIMARY KEY, value TEXT)", nil, nil, nil) == SQLITE_OK, "Fixture table creates")
         precondition(sqlite3_exec(db, "INSERT INTO ItemTable(key, value) VALUES('cursorAuth/accessToken', '\"fixture-token-123\"')", nil, nil, nil) == SQLITE_OK, "Fixture token inserts")
-        let token = try Authentication.readToken(at: path)
-        precondition(token == "fixture-token-123", "JSON-quoted fixture token is unwrapped")
+        let token = try Authentication.readSession(at: path)
+        precondition(token.access == "fixture-token-123" && token.refresh == nil, "JSON-quoted fixture token is unwrapped")
         do {
             _ = try Authentication.readToken(at: path + ".missing")
             preconditionFailure("Missing database was accepted")
@@ -458,11 +461,175 @@ struct Tests {
         precondition(sqlite3_exec(db, "CREATE TABLE ItemTable(key TEXT PRIMARY KEY, value TEXT)", nil, nil, nil) == SQLITE_OK, "Sealed fixture table creates")
         let sql = "INSERT INTO ItemTable(key, value) VALUES('cursorAuth/accessToken', '\(sealed)')"
         precondition(sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK, "Sealed fixture token inserts")
-        let unwrapped = try Authentication.readToken(at: path, password: password)
-        precondition(unwrapped == "fixture-token-123", "Sealed database token is unwrapped")
+        let unwrapped = try Authentication.readSession(at: path, password: password)
+        precondition(unwrapped.access == "fixture-token-123" && unwrapped.refresh == nil, "Sealed database token is unwrapped")
         do {
             _ = try Authentication.readToken(at: path, password: Data("google-password".utf8))
             preconditionFailure("Sealed database accepted the wrong password")
         } catch { }
+    }
+
+    /// Access tokens expire while Grok Build is quit. Cadence renews them from
+    /// the stored refresh token and does not call the network in these checks.
+    static func checkSessionRefresh() async throws {
+        func jwt(exp: Int) -> String {
+            func part(_ object: [String: Any]) -> String {
+                let data = try! JSONSerialization.data(withJSONObject: object)
+                return data.base64EncodedString()
+                    .replacingOccurrences(of: "+", with: "-")
+                    .replacingOccurrences(of: "/", with: "_")
+                    .replacingOccurrences(of: "=", with: "")
+            }
+            return [part(["alg": "none"]), part(["exp": exp]), "sig"].joined(separator: ".")
+        }
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let fresh = jwt(exp: Int(now.timeIntervalSince1970) + 3600)
+        let expiring = jwt(exp: Int(now.timeIntervalSince1970) + 60)
+        let expired = jwt(exp: Int(now.timeIntervalSince1970) - 10)
+        precondition(CursorAccess.expiry(of: fresh) == Date(timeIntervalSince1970: Double(Int(now.timeIntervalSince1970) + 3600)), "JWT expiry is read from the payload")
+        precondition(CursorAccess.isUsable(fresh, now: now) && !CursorAccess.isUsable(expiring, now: now), "Tokens inside five minutes are renewed")
+        precondition(CursorAccess.isUsable("not-a-jwt", now: now), "Opaque tokens are tried before a refresh")
+
+        let body = try JSONSerialization.jsonObject(with: CursorAccess.refreshBody(refreshToken: "refresh-fixture")) as? [String: String]
+        precondition(body?["grant_type"] == "refresh_token" && body?["client_id"] == CursorAccess.clientID && body?["refresh_token"] == "refresh-fixture",
+                     "Refresh request is the desktop client's public call")
+        let renewed = try CursorAccess.refreshedAccessToken(from: Data(#"{"access_token":"next","shouldLogout":false}"#.utf8), status: 200)
+        precondition(renewed == "next", "Refresh response yields the new access token")
+        for rejected in [#"{"shouldLogout":true,"access_token":"ignore"}"#, #"{"access_token":""}"#, "not-json"] {
+            do { _ = try CursorAccess.refreshedAccessToken(from: Data(rejected.utf8), status: rejected == "not-json" ? 500 : 200); preconditionFailure("Bad refresh response accepted") }
+            catch { }
+        }
+        do { _ = try CursorAccess.refreshedAccessToken(from: Data(#"{"error":"invalid_grant"}"#.utf8), status: 401); preconditionFailure("Rejected refresh was accepted") }
+        catch let error as UsageError {
+            precondition(error.localizedDescription == CursorAccess.signInExpired, "A rejected refresh asks for a Grok Build sign-in")
+        }
+
+        final class Calls: @unchecked Sendable { var value = 0 }
+        let calls = Calls()
+        let cache = SessionAccessCache()
+        let refresh: @Sendable (String) async throws -> String = { token in
+            calls.value += 1
+            precondition(token == "refresh-fixture", "The stored refresh token is what gets renewed")
+            return "renewed-token"
+        }
+        let kept = try await CursorAccess.resolve(StoredSession(access: fresh, refresh: "refresh-fixture"), now: now, cache: cache, refresh: refresh)
+        precondition(kept == fresh && calls.value == 0, "A fresh access token is used without refreshing")
+        let first = try await CursorAccess.resolve(StoredSession(access: expired, refresh: "refresh-fixture"), now: now, cache: cache, refresh: refresh)
+        let second = try await CursorAccess.resolve(StoredSession(access: expired, refresh: "refresh-fixture"), now: now, cache: cache, refresh: refresh)
+        precondition(first == "renewed-token" && second == "renewed-token" && calls.value == 1, "One refresh serves later checks while Grok Build is quit")
+        let forced = try await CursorAccess.resolve(StoredSession(access: fresh, refresh: "refresh-fixture"), forceRefresh: true, now: now, cache: cache, refresh: refresh)
+        precondition(forced == "renewed-token" && calls.value == 2, "A rejected sign-in refreshes even when the access token looks current")
+        let blocked = Calls()
+        do {
+            _ = try await CursorAccess.resolve(StoredSession(access: expired, refresh: "session_rt_device"), now: now, cache: SessionAccessCache(), refresh: { _ in
+                blocked.value += 1
+                return "should-not-run"
+            })
+            preconditionFailure("Device-bound sign-in was refreshed without its key")
+        } catch {
+            precondition(blocked.value == 0, "Device-bound sign-in is not sent to the refresh endpoint")
+        }
+        do {
+            _ = try await CursorAccess.resolve(StoredSession(access: expired, refresh: nil), now: now, cache: SessionAccessCache(), refresh: { _ in "nope" })
+            preconditionFailure("Expired sign-in without a refresh token was accepted")
+        } catch { }
+
+        let path = FileManager.default.temporaryDirectory
+            .appendingPathComponent("cadence-refresh-\(UUID().uuidString).vscdb").path
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        var db: OpaquePointer?
+        precondition(sqlite3_open(path, &db) == SQLITE_OK, "Refresh fixture database opens")
+        defer { sqlite3_close(db) }
+        precondition(sqlite3_exec(db, "CREATE TABLE ItemTable(key TEXT PRIMARY KEY, value TEXT)", nil, nil, nil) == SQLITE_OK, "Refresh fixture table creates")
+        precondition(sqlite3_exec(db, "INSERT INTO ItemTable(key, value) VALUES('cursorAuth/accessToken', '\"access-fixture\"'), ('cursorAuth/refreshToken', '\"refresh-fixture\"')", nil, nil, nil) == SQLITE_OK, "Refresh fixture rows insert")
+        let stored = try Authentication.readSession(at: path)
+        precondition(stored.access == "access-fixture" && stored.refresh == "refresh-fixture", "Both saved tokens are read, and neither is written back")
+    }
+
+    /// Claude Code rotates its refresh token. Cadence must build that request,
+    /// keep every other credential field, and refuse to overwrite a sign-in
+    /// Claude Code already replaced. These checks use fixture files only.
+    static func checkClaudeRefresh() throws {
+        func credentials(access: String, refresh: String?, expiresAt: Double, scopes: [String] = ["user:inference", "user:profile"]) -> Data {
+            var oauth: [String: Any] = [
+                "accessToken": access,
+                "expiresAt": expiresAt,
+                "subscriptionType": "max",
+                "scopes": scopes,
+            ]
+            if let refresh { oauth["refreshToken"] = refresh }
+            return try! JSONSerialization.data(withJSONObject: ["claudeAiOauth": oauth, "mcpOAuth": ["kept": true]])
+        }
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let fresh = credentials(access: "live", refresh: "refresh-fixture", expiresAt: (now.timeIntervalSince1970 + 3600) * 1000)
+        if case .ready(let token) = ClaudeUsage.choose(keychain: fresh, file: nil, keychainBlocked: false, keychainCancelled: false, force: false, now: now) {
+            precondition(token == "live", "A sign-in with more than five minutes left is used as-is")
+        } else { preconditionFailure("Fresh Claude sign-in was not kept") }
+        let soon = credentials(access: "aging", refresh: "refresh-fixture", expiresAt: (now.timeIntervalSince1970 + 60) * 1000)
+        if case .renew(let refresh, let scopes, true, false) = ClaudeUsage.choose(keychain: soon, file: nil, keychainBlocked: false, keychainCancelled: false, force: false, now: now) {
+            precondition(refresh == "refresh-fixture" && scopes == ["user:inference", "user:profile"], "An expiring sign-in is renewed with its saved scopes")
+        } else { preconditionFailure("Expiring Claude sign-in was not renewed") }
+        let expired = credentials(access: "dead", refresh: nil, expiresAt: (now.timeIntervalSince1970 - 10) * 1000, scopes: [])
+        if case .stop(let message) = ClaudeUsage.choose(keychain: expired, file: nil, keychainBlocked: false, keychainCancelled: false, force: false, now: now) {
+            precondition(message == ClaudeUsage.expiredSignIn, "A sign-in without a refresh token still asks to run Claude Code")
+        } else { preconditionFailure("Expired Claude sign-in without a refresh token was accepted") }
+
+        let body = try JSONSerialization.jsonObject(with: ClaudeUsage.refreshBody(refreshToken: "refresh-fixture", scopes: ["user:inference", "user:profile"])) as? [String: String]
+        precondition(body?["grant_type"] == "refresh_token" && body?["client_id"] == ClaudeUsage.clientID
+                     && body?["refresh_token"] == "refresh-fixture" && body?["scope"] == "user:inference user:profile",
+                     "Refresh request is Claude Code's public call and does not narrow scopes")
+        let bare = try JSONSerialization.jsonObject(with: ClaudeUsage.refreshBody(refreshToken: "refresh-fixture", scopes: [])) as? [String: Any]
+        precondition(bare?["scope"] == nil, "A sign-in with no scopes omits scope so the grant is unchanged")
+        let parsed = try ClaudeUsage.refreshResult(from: Data(#"{"access_token":"next","refresh_token":"rotated","expires_in":3600}"#.utf8), status: 200)
+        precondition(parsed.access == "next" && parsed.refresh == "rotated" && parsed.expiresIn == 3600, "Refresh response is parsed")
+        do {
+            _ = try ClaudeUsage.refreshResult(from: Data(#"{}"#.utf8), status: 401)
+            preconditionFailure("Rejected Claude refresh was accepted")
+        } catch let error as UsageError {
+            precondition(error.localizedDescription == ClaudeUsage.signInAgain, "A rejected refresh asks for claude /login")
+        }
+
+        let updated = try ClaudeUsage.applying(accessToken: "next", refreshToken: "rotated", expiresAtMs: (now.timeIntervalSince1970 + 3600) * 1000, to: fresh)
+        let root = try JSONSerialization.jsonObject(with: updated) as? [String: Any]
+        let oauth = root?["claudeAiOauth"] as? [String: Any]
+        let kept = root?["mcpOAuth"] as? [String: Any]
+        precondition(oauth?["accessToken"] as? String == "next" && oauth?["refreshToken"] as? String == "rotated"
+                     && oauth?["subscriptionType"] as? String == "max" && kept?["kept"] as? Bool == true,
+                     "Refresh replaces only the rotating fields")
+        let scopes = oauth?["scopes"] as? [String]
+        precondition(scopes == ["user:inference", "user:profile"], "Saved scopes survive a refresh")
+        precondition(ClaudeUsage.savePlan(expectedRefresh: "refresh-fixture", current: fresh) == .write, "A matching refresh token can be replaced")
+        let replaced = credentials(access: "theirs", refresh: "refresh-other", expiresAt: (now.timeIntervalSince1970 + 3600) * 1000)
+        precondition(ClaudeUsage.savePlan(expectedRefresh: "refresh-fixture", current: replaced) == .adopt("theirs"),
+                     "A refresh token Claude Code already replaced is not overwritten")
+
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("cadence-claude-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let path = directory.appendingPathComponent(".credentials.json").path
+        try fresh.write(to: URL(fileURLWithPath: path), options: .atomic)
+        let saved = try ClaudeUsage.commit(accessToken: "next", refreshToken: "rotated", expiresIn: 3600, expectedRefresh: "refresh-fixture",
+                                           fromKeychain: false, updateFile: true, allowPrompt: false, now: now, filePath: path,
+                                           readKeychain: { nil }, writeKeychain: { _, _ in false })
+        precondition(saved == "next", "A file-backed refresh returns the new access token")
+        let stored = ClaudeUsage.snapshot(from: try Data(contentsOf: URL(fileURLWithPath: path)))
+        precondition(stored?.access == "next" && stored?.refresh == "rotated"
+                     && stored?.expiresAt == now.addingTimeInterval(3600),
+                     "The credentials file receives the rotated sign-in")
+        try replaced.write(to: URL(fileURLWithPath: path), options: .atomic)
+        let adopted = try ClaudeUsage.commit(accessToken: "ours", refreshToken: "rotated", expiresIn: 3600, expectedRefresh: "refresh-fixture",
+                                             fromKeychain: false, updateFile: true, allowPrompt: false, now: now, filePath: path,
+                                             readKeychain: { nil }, writeKeychain: { _, _ in false })
+        precondition(adopted == "theirs", "A lost race uses Claude Code's newer access token")
+        let unchanged = ClaudeUsage.snapshot(from: try Data(contentsOf: URL(fileURLWithPath: path)))
+        precondition(unchanged?.refresh == "refresh-other", "A lost race leaves Claude Code's credentials file unchanged")
+        do {
+            _ = try ClaudeUsage.commit(accessToken: "next", refreshToken: "rotated", expiresIn: 3600, expectedRefresh: "refresh-fixture",
+                                      fromKeychain: true, updateFile: false, allowPrompt: false, now: now, filePath: path,
+                                      readKeychain: { fresh }, writeKeychain: { _, _ in false })
+            preconditionFailure("A rotated keychain sign-in was used without being saved")
+        } catch let error as UsageError {
+            precondition(error.localizedDescription == ClaudeUsage.saveFailed, "A failed save does not keep the unsaved access token")
+        }
     }
 }

@@ -96,8 +96,8 @@ final class AppModel: ObservableObject {
 
     init(demo: Bool = false, defaults: UserDefaults? = nil,
          tokenLoader: @escaping (Bool) async throws -> String = { try await Authentication.automaticToken(allowPrompt: $0) },
-         monthlyLoader: @escaping (String) async throws -> [Quota] = { try UsageParser.monthly(await CursorAPI.fetch("GetCurrentPeriodUsage", token: $0)) },
-         grokLoader: @escaping (String) async throws -> Quota = { try UsageParser.grok(await CursorAPI.fetch("GetSandUsageStatus", token: $0)) },
+         monthlyLoader: @escaping (String) async throws -> [Quota] = { try UsageParser.monthly(await CursorAPI.fetchUpdatingSession("GetCurrentPeriodUsage", token: $0)) },
+         grokLoader: @escaping (String) async throws -> Quota = { try UsageParser.grok(await CursorAPI.fetchUpdatingSession("GetSandUsageStatus", token: $0)) },
          codexLoader: @escaping () async throws -> [Quota] = { try await CodexUsage.fetch() },
          claudeLoader: @escaping (Bool) async throws -> [Quota] = { try await ClaudeUsage.fetch(allowPrompt: $0) }) {
         self.demo = demo
@@ -121,7 +121,7 @@ final class AppModel: ObservableObject {
         dailyAnchors = Self.loadDailyAnchors(from: defaults)
         if demo {
             let now = Date()
-            monthly = [Quota(id: "C", name: "Cursor Models", used: 12.3, reset: now.addingTimeInterval(25 * 86400), updated: now),
+            monthly = [Quota(id: "C", name: "Plan", used: 12.3, reset: now.addingTimeInterval(25 * 86400), updated: now),
                         Quota(id: "O", name: "Other Models", used: 14, reset: now.addingTimeInterval(25 * 86400), updated: now)]
             grok = Quota(id: "G", name: "Grok Bot", used: 2.3, reset: now.addingTimeInterval(7 * 86400), updated: now)
             codex = [Quota(id: "codex-primary", name: "Codex · Weekly", used: 33, reset: now.addingTimeInterval(4 * 86400), updated: now)]
@@ -420,7 +420,9 @@ final class AppModel: ObservableObject {
 
     var toolbarTitle: String {
         var pieces: [String] = showCursor ? ["C", "O"].map { id in
-            monthly.first(where: { $0.id == id }).map { String(format: "%@ %.0f%%", id, $0.remaining) } ?? "\(id) —"
+            // P is the plan pool. Its stored id stays C so today's budget survives the rename.
+            let mark = id == "C" ? "P" : id
+            return monthly.first(where: { $0.id == id }).map { String(format: "%@ %.0f%%", mark, $0.remaining) } ?? "\(mark) —"
         } : []
         if showCursor && showGrok { pieces.append(grok.map { String(format: "G %.0f%%", $0.remaining) } ?? "G —") }
         if showCodex { pieces.append(codex.first.map { String(format: "Cx %.0f%%", $0.remaining) } ?? "Cx —") }

@@ -2,14 +2,14 @@
 
 <div align="center">
 
-**A lightweight macOS menu bar app that monitors Cursor, Codex, and Claude limits.**
+**A lightweight macOS menu bar app that monitors Grok Build, Codex, and Claude limits.**
 
 [![macOS](https://img.shields.io/badge/macOS-13.0%2B-blue?logo=apple)](https://github.com/andyfraussen/cadence)
 [![Architecture](https://img.shields.io/badge/architecture-Universal%20(Apple%20Silicon%20%2B%20Intel)-brightgreen)](#)
 [![Swift](https://img.shields.io/badge/Swift-5.9%2B-orange?logo=swift)](https://swift.org)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-*Turns your monthly or weekly Cursor quota into a safe daily budget so you can pace yourself through the billing cycle.*
+*Turns your Grok Build plan into a safe daily budget so you can pace yourself through the billing cycle.*
 
 </div>
 
@@ -17,9 +17,9 @@
 
 ## Overview
 
-If you use **Cursor Pro** or **Pro+**, your fast model requests reset once a month. Coding intensely during the first two weeks can leave you stranded on throttled speeds for the rest of your cycle.
+If you use a **Grok Build** plan, included usage resets with your billing cycle. Coding intensely early in the cycle can leave you stranded on throttled speeds for the rest of it.
 
-**Cadence** lives quietly in your macOS menu bar. It detects installed Cursor, ChatGPT/Codex, and Claude Code clients, then checks their available limits every minute (Claude every five minutes, because its usage endpoint rate-limits aggressively). Weekly Codex and Claude limits and Cursor pools get a **fixed daily budget**, with optional **weekday-only pacing**. Codex cards use a purple accent and Claude cards a clay accent.
+**Cadence** lives quietly in your macOS menu bar. It detects installed Grok Build, ChatGPT/Codex, and Claude Code clients, then checks their available limits every minute (Claude every five minutes, because its usage endpoint rate-limits aggressively). Weekly Codex and Claude limits and the Grok Build plan get a **fixed daily budget**, with optional **weekday-only pacing**. Codex cards use a purple accent and Claude cards a clay accent. Grok Build does not have to stay open: Cadence renews the saved sign-in itself. A device-bound sign-in still needs the desktop app open.
 
 <img src="docs/dashboard.png" width="390" alt="Cadence dashboard showing quota pools with safe daily budgets">
 
@@ -27,11 +27,11 @@ If you use **Cursor Pro** or **Pro+**, your fast model requests reset once a mon
 
 ## Features
 
-- **Automatic Session Sync**: Reads your active Cursor desktop session from local storage. If Keychain access needs approval, click **Refresh** or **Settings → Retry** and choose **Always Allow** in the macOS dialog. Launch and background checks stay quiet. No copying tokens or pasting API keys.
-- **Independent Quota Pools**: Tracks **Cursor Models** (Agent, auto), **Other Models** (Claude, GPT), and **Grok Bot** (weekly pool) with separate countdowns.
+- **Automatic Session Sync**: Reads your Grok Build desktop session from local storage and renews it in memory when the access token expires, so usage keeps loading after you quit the app. If Keychain access needs approval, click **Refresh** or **Settings → Retry** and choose **Always Allow** in the macOS dialog. The prompt says “Cursor Safe Storage”. Launch and background checks stay quiet. No copying tokens or pasting API keys. Cadence never writes the session back.
+- **Independent Quota Pools**: Tracks the **Plan** (included Grok Build models), **Other Models** (Claude, GPT), and **Grok Bot** (weekly pool) with separate countdowns. The menu bar shows the plan as `P`.
 - **Codex Limits**: Uses the Codex executable bundled with the ChatGPT desktop app when available, falling back to an installed Codex CLI. It reads the signed-in account through the local Codex app server. The weekly card tracks today's use against a fixed daily budget.
-- **Claude Limits**: Shows the 5-hour session and weekly limits for the account signed in to Claude Code. Cadence reads Claude Code's access token from the login keychain (or `~/.claude/.credentials.json`); use **Refresh** or **Settings → Retry** if access needs approval. Cadence never refreshes or rewrites that token; if it has expired, use Claude Code once to renew it.
-- **Automatic Provider Detection**: Cursor, Codex, and Claude appear when their local installs are found. Each has a Settings switch to hide it; your choice is saved. Grok can be switched off separately when Cursor is enabled.
+- **Claude Limits**: Shows the 5-hour session and weekly limits for the account signed in to Claude Code. Cadence reads that sign-in from the login keychain (or `~/.claude/.credentials.json`) and renews it when the access token expires, so Claude Code does not have to be running. The new refresh token is written back to the same place; use **Refresh** or **Settings → Retry** if Keychain access needs approval.
+- **Automatic Provider Detection**: Grok Build, Codex, and Claude appear when their local installs are found. Each has a Settings switch to hide it; your choice is saved. Grok Bot can be switched off separately when Grok Build is enabled.
 - **Smart Pacing Math**:
   - **Fixed Daily Budget**: Sets an allowance on the first successful refresh each local day and keeps it steady as you spend. Savings and overspending feed into the next day’s allowance.
   - **Today’s Progress**: Shows quota used versus today’s budget and how much is still available. The bar turns amber at 80% and red when over budget, with explicit over-budget text.
@@ -40,7 +40,7 @@ If you use **Cursor Pro** or **Pro+**, your fast model requests reset once a mon
 - **Native Menu Bar Presence**:
   - Monochrome Cadence C icon and/or live remaining percentages directly in your menu bar.
   - Choose between: *Logo only*, *Limits only*, or *Both*.
-  - The Codex limit appears as `Cx` and the Claude limit as `Cl` when enabled.
+  - The plan appears as `P`, the Codex limit as `Cx`, and the Claude limit as `Cl` when enabled.
 - **100% Private & Secure**:
   - Cursor requests go directly to Cursor's API (`https://api2.cursor.sh`); Codex requests use the signed-in local Codex CLI; Claude requests go directly to Anthropic's API (`https://api.anthropic.com`).
   - No intermediate servers, no telemetry, no tracking, and no external dependencies.
@@ -83,7 +83,7 @@ cp -R dist/Cadence.app /Applications/
 open /Applications/Cadence.app
 ```
 
-Sign in to the Cursor desktop app. Cadence checks quietly on launch and in the background. If access needs approval, click the dashboard **Refresh** button or **Settings → Retry**. When macOS asks to read “Cursor Safe Storage” or “Claude Code-credentials”, enter this Mac's login password and choose **Always Allow**. That is not your Google password. A local rebuild can require approval again because ad-hoc signing does not preserve the app's identity across different binaries.
+Sign in to the Grok Build desktop app. Cadence checks quietly on launch and in the background, including after you quit Grok Build. If access needs approval, click the dashboard **Refresh** button or **Settings → Retry**. When macOS asks to read “Cursor Safe Storage” or “Claude Code-credentials”, enter this Mac's login password and choose **Always Allow**. That is not your Google password. A local rebuild can require approval again because ad-hoc signing does not preserve the app's identity across different binaries.
 
 Release notes are in [CHANGELOG.md](CHANGELOG.md).
 
@@ -105,7 +105,7 @@ Downloaded ad-hoc builds may be blocked by Gatekeeper. Verify the source and rel
 
 ## How the Pacing Math Works
 
-The daily budget is a visual pacing guide; it does not block usage. It applies to Cursor, weekly Codex, and Claude limits. Shorter Codex windows show remaining usage and reset time without a daily budget. All displayed spending percentages are shares of your **total provider quota**, not percentages of the daily budget.
+The daily budget is a visual pacing guide; it does not block usage. It applies to the Grok Build plan, weekly Codex, and Claude limits. Shorter Codex windows show remaining usage and reset time without a daily budget. All displayed spending percentages are shares of your **total provider quota**, not percentages of the daily budget.
 
 On the first successful refresh each local day, Cadence sets a budget from the starting balance divided by the days remaining until reset. That allowance stays steady for the day under the same pacing setting. Savings or overspending affect the next day’s budget.
 
@@ -127,11 +127,11 @@ Daily baselines survive app restarts. On first use or a new quota cycle, trackin
 
 ## Security & Privacy
 
-1. **Authentication**: Cursor stores your session in `~/Library/Application Support/Cursor/User/globalStorage/state.vscdb`. The app opens this database with `SQLITE_OPEN_READONLY` and never writes to it. When the session is sealed (`cursor-safe-storage:v1:`), Cadence decrypts it with the `Cursor Safe Storage` login-keychain item. Only an explicit **Refresh** or **Retry** permits a password dialog; launch and background checks report that access needs approval instead. The storage key stays in memory for the rest of the launch and is never written to disk. Cadence does not receive your Mac login password.
-2. **Network**: Ephemeral `URLSession` requests target `https://api2.cursor.sh/aiserver.v1.DashboardService/GetCurrentPeriodUsage` and `GetSandUsageStatus`. Daily pacing baselines and last observed usage are saved locally in UserDefaults so budgets survive restarts. Hidden Grok does not refresh; visible pools publish independently.
+1. **Authentication**: Grok Build stores your session in `~/Library/Application Support/Cursor/User/globalStorage/state.vscdb`. The app opens this database with `SQLITE_OPEN_READONLY` and never writes to it. When the session is sealed (`cursor-safe-storage:v1:`), Cadence decrypts it with the `Cursor Safe Storage` login-keychain item. Only an explicit **Refresh** or **Retry** permits a password dialog; launch and background checks report that access needs approval instead. The storage key stays in memory for the rest of the launch and is never written to disk. Cadence does not receive your Mac login password. When the access token expires, Cadence renews it with the saved refresh token and keeps the new token in memory only. A device-bound sign-in (`session_rt_`) cannot be renewed this way; open Grok Build for that one.
+2. **Network**: Ephemeral `URLSession` requests target `https://api2.cursor.sh/aiserver.v1.DashboardService/GetCurrentPeriodUsage` and `GetSandUsageStatus`. An expired sign-in is renewed with `POST https://api2.cursor.sh/oauth/token`. Daily pacing baselines and last observed usage are saved locally in UserDefaults so budgets survive restarts. Hidden Grok Bot does not refresh; visible pools publish independently.
 3. **Legacy tokens**: Manual-token authentication is no longer supported. Old Cadence Keychain entries are neither read nor deleted; you may remove the `dev.fraussen.cadence` / `cursor-session` entry yourself in Keychain Access.
 4. **Codex**: The optional Codex section starts the local `codex app-server --stdio` process and calls the [documented limits method](https://learn.chatgpt.com/docs/app-server). It prefers the executable bundled with ChatGPT and can use an installed CLI as a fallback. The bundled executable location may change with ChatGPT updates. No Codex credential is copied into Cadence. Only the core `codex` bucket is shown; other account or model-specific buckets are not combined into it.
-5. **Claude**: The optional Claude section calls `GET https://api.anthropic.com/api/oauth/usage` with Claude Code's OAuth access token, read from the `Claude Code-credentials` keychain item or `~/.claude/.credentials.json` (`CLAUDE_CONFIG_DIR` is honored). This endpoint is what Claude Code itself uses for `/usage`, but it is undocumented and may change. The token is held in memory for the request only; Cadence does not refresh, copy, or store it. Only the 5-hour and weekly all-model windows are shown.
+5. **Claude**: The optional Claude section calls `GET https://api.anthropic.com/api/oauth/usage` with Claude Code's OAuth access token, read from the `Claude Code-credentials` keychain item or `~/.claude/.credentials.json` (`CLAUDE_CONFIG_DIR` is honored). This endpoint is what Claude Code itself uses for `/usage`, but it is undocumented and may change. When the access token is within five minutes of expiry, or the usage call returns 401, Cadence renews it with `POST https://platform.claude.com/v1/oauth/token` and writes the rotated refresh token back to the store it came from. Other fields in the credential file are left as they are. A sign-in Claude Code replaces in the meantime is not overwritten. Only the 5-hour and weekly all-model windows are shown.
 
 ---
 
